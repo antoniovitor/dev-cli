@@ -1,0 +1,4 @@
+schemaVersion: "1"
+name: dev-cli
+agent: codex
+workspace: .

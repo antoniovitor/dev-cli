@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,7 +45,7 @@ func TestDockerEnvironmentPlan(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	project := filepath.Join(dir, "sbxenv.yaml")
-	data, err := yaml.Marshal(document{Version: "1", Name: "store", Agent: "codex", Workspace: ".", Ports: []Port{{Sandbox: 3000}, {Sandbox: 4000, Host: 8080}}})
+	data, err := yaml.Marshal(document{Version: "1", Name: "store", Agent: "codex", Kits: []string{"sbx/github-cli:latest", "sbx/playwright:latest"}, Workspace: ".", Ports: []Port{{Sandbox: 3000}, {Sandbox: 4000, Host: 8080}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,9 +70,17 @@ func TestDockerEnvironmentPlan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	for _, want := range []string{"DEV_SANDBOX_NAME", "DEV_SANDBOX_DOMAIN", "store.test", "DEV_SANDBOX_IP", "hostIP: 127.77.0.1", "host: 3000", "host: 8080"} {
+	for _, want := range []string{"agent: codex", "sbx/github-cli:latest", "sbx/playwright:latest", "DEV_SANDBOX_NAME", "DEV_SANDBOX_DOMAIN", "store.test", "DEV_SANDBOX_IP", "hostIP: 127.77.0.1", "host: 3000", "host: 8080"} {
 		if !strings.Contains(string(out), want) {
 			t.Fatalf("missing %q in plan: %s", want, out)
 		}
+	}
+}
+
+func TestOneOffKitLaunch(t *testing.T) {
+	d := document{Agent: "claude", Name: "demo", Workspace: "/project", Kits: []string{"sbx/github-cli:latest", "./my-kit"}}
+	l := d.launchOptions()
+	if !slices.Equal(l.flags, []string{"--kit", "sbx/github-cli:latest", "--kit", "./my-kit"}) || !slices.Equal(l.positionals, []string{"claude", "/project"}) {
+		t.Fatalf("%+v", l)
 	}
 }

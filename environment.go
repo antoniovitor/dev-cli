@@ -17,10 +17,25 @@ type document struct {
 	Version   string              `yaml:"schemaVersion"`
 	Name      string              `yaml:"name,omitempty"`
 	Agent     string              `yaml:"agent,omitempty"`
+	Kits      []string            `yaml:"kits,omitempty"`
 	Workspace string              `yaml:"workspace,omitempty"`
 	Extra     []map[string]string `yaml:"additionalWorkspaces,omitempty"`
 	Ports     []Port              `yaml:"ports,omitempty"`
 	Env       map[string]string   `yaml:"env,omitempty"`
+}
+
+func (d document) launchOptions() launch {
+	l := launch{verb: "run", name: d.Name, positionals: []string{d.Agent, d.Workspace}}
+	for _, kit := range d.Kits {
+		l.flags = append(l.flags, "--kit", kit)
+	}
+	for _, extra := range d.Extra {
+		l.positionals = append(l.positionals, extra["path"])
+	}
+	for key, value := range d.Env {
+		l.flags = append(l.flags, "--env", key+"="+value)
+	}
+	return l
 }
 
 type environment struct {
@@ -168,8 +183,8 @@ func (a *App) create(dir, name string, boxes []Sandbox, forceWizard bool) error 
 	if !interactive() {
 		return errors.New("creation wizard needs a terminal or a project sbxenv.yaml")
 	}
-	agent := a.cfg.Sandbox.Agent
-	if err = huh.NewInput().Title("Agent").Value(&agent).Run(); err != nil {
+	agent, kits, err := chooseTools(a.cfg.Sandbox.Agent, a.cfg.Sandbox.Kits)
+	if err != nil {
 		return err
 	}
 	if name == "" {
@@ -208,12 +223,9 @@ func (a *App) create(dir, name string, boxes []Sandbox, forceWizard bool) error 
 	if err = huh.NewForm(huh.NewGroup(fields...)).Run(); err != nil {
 		return err
 	}
-	d := document{Version: "1", Name: name, Agent: agent, Workspace: workspace, Env: map[string]string{}}
-	if workspace == dir {
-		d.Workspace = "."
-	}
-	l := launch{verb: "run", name: name, alias: alias, ports: splitList(published), positionals: []string{agent, workspace}}
-	for _, s := range l.ports {
+	d := document{Version: "1", Name: name, Agent: agent, Kits: kits, Workspace: workspace, Env: map[string]string{}}
+	specs := splitList(published)
+	for _, s := range specs {
 		p, err := ParsePort(s, "")
 		if err != nil {
 			return err
@@ -222,7 +234,6 @@ func (a *App) create(dir, name string, boxes []Sandbox, forceWizard bool) error 
 	}
 	for _, path := range splitList(extra) {
 		d.Extra = append(d.Extra, map[string]string{"path": path})
-		l.positionals = append(l.positionals, path)
 	}
 	for _, s := range splitList(vars) {
 		key, value, ok := strings.Cut(s, "=")
@@ -230,10 +241,14 @@ func (a *App) create(dir, name string, boxes []Sandbox, forceWizard bool) error 
 			return fmt.Errorf("invalid or reserved variable %q", key)
 		}
 		d.Env[key] = value
-		l.flags = append(l.flags, "--env", s)
 	}
 	if !save {
+		l := d.launchOptions()
+		l.alias, l.ports = alias, specs
 		return a.launch(l, nil)
+	}
+	if workspace == dir {
+		d.Workspace = "."
 	}
 	data, err := yaml.Marshal(d)
 	if err != nil {

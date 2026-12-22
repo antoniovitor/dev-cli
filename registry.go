@@ -19,6 +19,7 @@ type Config struct {
 	Domains struct{ Suffix, Network string }
 	Sandbox struct {
 		Agent string
+		Kits  []string
 		Ports []int
 		Save  bool `toml:"save_config"`
 	}
