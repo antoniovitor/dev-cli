@@ -1,81 +1,107 @@
 # dev
 
-Open the Docker Sandbox for a project, publish ports and reach local services by hostname. Two sandboxes can both use port 3000 because each gets its own loopback IP.
+`dev` opens the Docker Sandbox for your current project and gives it a local hostname. You can run two copies of an app on port 3000 and switch between them by changing the hostname in your browser.
+
+| Sandbox | Port inside the sandbox | URL on your Linux host |
+| --- | --- | --- |
+| `feature-auth` | `3000` | `http://feature-auth.test:3000` |
+| `feature-cart` | `3000` | `http://feature-cart.test:3000` |
+
+Each sandbox gets its own IPv4 loopback address. HTTP and WebSocket connections go directly to the published port, so development servers can use hot reload without a reverse proxy.
 
 ## Install or update
 
-Use Linux with Go 1.24 or later, a C compiler for SQLite, systemd-resolved, iproute2, sudo and a working local Docker Sandboxes session. The wrapper targets the sbx v0.55 CLI. The dashboard uses xdg-open and wl-copy.
+You need Linux, Bash, Go 1.24 or newer, a C compiler with CGO enabled for SQLite, and a working local Docker Sandboxes installation. The CLI targets `sbx` v0.55. Check that `sbx ls` works in your terminal before starting.
 
-Run both scripts from the repository as your regular user.
+DNS setup requires systemd, systemd-resolved, iproute2 and sudo. The dashboard uses `xdg-open` to open links and `wl-copy` to copy them on Wayland.
+
+From this repository, run both scripts as your regular user.
 
 ```sh
 ./build.sh
 ./install.sh
 ```
 
-`./build.sh` produces `bin/dev`. The installer copies that executable to `~/.local/bin/dev`, configures DNS with `dev setup` and runs `dev doctor`. Only DNS setup requests sudo. Rerun both scripts to update. Use `./install.sh --binary-only` to skip DNS and diagnostics.
+The build produces `bin/dev`. The installer copies it to `~/.local/bin/dev`, runs `dev setup` and checks the result with `dev doctor`. Only DNS setup requests sudo. Rerun both scripts to update.
 
-## Build and verify
-
-```sh
-make test
-make build
-./bin/dev --help
-```
-
-For an offline check with only the Go toolchain, run `make test-core`. It exercises project discovery, inventory parsing, launch options and port mappings.
-
-The optional `make live` probe creates two disposable, mountless shell sandboxes, publishes the same host port on two loopback addresses, checks HTTP and a WebSocket reload message, and removes the sandboxes. It requires Python 3 in the shell sandbox. It exercises Docker directly and can run before DNS setup.
-
-## Set up local DNS
-
-The installer handles setup by default. After a binary-only installation, run the following commands to enable DNS and verify it. The user service runs the installed executable.
-
-```sh
-dev setup
-dev doctor
-make live-domains
-```
-
-The optional `make live-domains` check creates two disposable sandboxes through `bin/dev sbx`, checks the injected variables and host DNS answers, then connects over HTTP and WebSockets using both hostnames on the same port. It removes both sandboxes and their registrations on completion.
-
-Setup installs a user DNS service and uses sudo to install a system routing unit at `/etc/systemd/system/dev-dns-route.service`. The unit creates a dummy interface named `dev-dns0` with address `192.0.2.53/32` and directs the configured suffix to port 1053 over UDP and TCP. The DNS process runs as the developer. This design assumes one developer per Linux host. Check for conflicts with existing DNS routes or interfaces before setup. Browsers using a separate secure DNS resolver may bypass system resolution.
-
-`dev service status` reports the user service. Other operations are `start`, `stop` and `restart`. Use `dev teardown` to remove the units and DNS routing. It keeps sandbox data and the registry. The optional `--purge` prompts before deleting the registry and generated overrides.
+- If your shell cannot find `dev`, run `export PATH="$HOME/.local/bin:$PATH"`.
+- To install just the executable, run `./install.sh --binary-only` after building. Run `dev setup` and `dev doctor` when you're ready to enable local domains.
 
 ## Open a project
 
-Run `dev` from the project or a subdirectory. The nearest directory containing `sbxenv.yaml` or `.git` wins. Otherwise the current directory is used.
-
-- One matching sandbox opens immediately. Stopped sandboxes resume.
-- Multiple matches open a filterable selector. Use `dev --name NAME` to select directly.
-- With no match, dev uses the project environment file or opens a creation wizard. The wizard can save native YAML and never overwrites an existing project file.
-- An unmanaged sandbox can be adopted. Existing port bindings keep their original addresses. Inspect them with `sbx port ls NAME` before migrating them.
+Run `dev` in your project directory or any subdirectory.
 
 ```sh
-dev new
-dev list --json
-dev publish 3000 8080:4000
-dev exec -- printenv DEV_SANDBOX_DOMAIN
-dev unpublish 8080:4000
-dev stop
-dev rm
+cd ~/Projects/store
+dev
 ```
 
-For direct control, use the wrapper.
+The nearest directory containing `sbxenv.yaml` or `.git` is the project root. If neither exists, `dev` uses the current directory. It matches local sandboxes by their primary workspace, including stopped sandboxes.
+
+| Matching sandboxes | What happens |
+| --- | --- |
+| None | Creates one from `sbxenv.yaml` if present. Otherwise, opens the creation wizard. |
+| One | Starts or resumes the sandbox and opens its agent session. |
+| Several | Shows a searchable list. Choose a sandbox or create another. |
+
+To try the wizard, run `dev new`, choose **Shell**, name the sandbox `store`, and enter `3000` under **Ports**. Inside the sandbox, start your app. For a quick check in a directory you want to serve, you can use Python 3.
+
+```sh
+python3 -m http.server 3000 --bind 0.0.0.0
+```
+
+Open `http://store.test:3000` on the host. Publishing a port forwards traffic to a listening process. You still need to start that process inside the sandbox.
+
+## Everyday commands
+
+Project commands accept `--name` to select a specific sandbox. Use it in scripts when several sandboxes share a workspace.
+
+| Command | Purpose |
+| --- | --- |
+| `dev --name store` | Open a specific project sandbox. |
+| `dev new` | Open the creation wizard, even if a project file already exists. |
+| `dev list --json` | List sandboxes for the current project. |
+| `dev exec --name store -- npm test` | Run a command inside a sandbox. |
+| `dev publish 3000 8080:4000` | Expose port 3000 directly and map host port 8080 to sandbox port 4000. |
+| `dev unpublish 8080:4000` | Remove that mapping. |
+| `dev stop` | Stop the sandbox and keep its hostname and IP for next time. |
+| `dev rm` | Ask for confirmation, remove the sandbox and release its registration. |
+| `dev domains` | Browse registered sandboxes across all projects. |
+
+### Use Docker Sandboxes commands directly
+
+`dev sbx` wraps the native CLI. For example, run these commands from the same project in separate terminals, then start a server on port 3000 in each sandbox.
 
 ```sh
 dev sbx run --name feature-auth -p 3000 codex .
 dev sbx run --name feature-cart -p 3000 codex .
-dev sbx run --name feature-auth -p 8080:4000
-dev sbx port unpublish feature-auth 8080:4000
 ```
 
-The first two services are reachable at `http://feature-auth.test:3000` and `http://feature-cart.test:3000` while their sandboxes and servers are running. Use `--domain auth` on creation for `auth.test`. Servers may need to allow the new hostname in their host checks. Explicit mappings use the host port in the URL. Apps receive `DEV_SANDBOX_NAME`, `DEV_SANDBOX_DOMAIN` and `DEV_SANDBOX_IP`. The address is for access from the host. DNS inside the sandbox is outside this release.
+The URLs match the table above. Pass `--domain auth` at creation to use `auth.test` instead of `feature-auth.test`. The hostname persists across restarts. Reattaching with `dev sbx run --name feature-auth -p 8080:4000` publishes the additional mapping on the existing sandbox.
+
+Applications can use these variables in logs. A sandbox named `store` might receive the following values.
+
+```sh
+DEV_SANDBOX_NAME=store
+DEV_SANDBOX_DOMAIN=store.test
+DEV_SANDBOX_IP=127.77.0.1
+```
+
+The IP is allocated automatically. The hostname and IP are for connections **from the host**. Inside another sandbox, a loopback address refers to that sandbox itself.
+
+## Agents and kits
+
+The wizard offers Codex, Claude Code, GitHub Copilot, Cursor, Devin, Docker Agent, Droid, Kiro, OpenCode and Shell. Choose **Other agent or workload kit** to enter a custom reference.
+
+Under **Additional kits**, press **Space** to toggle GitHub CLI, Playwright, Git SSH signing, or an additional agent CLI such as Codex, Claude Code, Docker Agent or Pi. Press **Enter** to continue with your selections or skip kits entirely.
+
+The presets use `sbx/*:latest`. Choose **Other kits** for local paths or pinned references, separated by commas. For example, enter `./local-kit, org/kit:1.0`. One-off launches pass each selection as a separate `--kit` flag.
 
 ## Configuration
 
-Optional defaults live in `~/.config/dev/config.toml`.
+### Personal defaults
+
+Both sections are optional. The defaults in `~/.config/dev/config.toml` are shown below.
 
 ```toml
 [domains]
@@ -84,37 +110,77 @@ network = "127.77.0.0/16"
 
 [sandbox]
 agent = "codex"
+kits = []
 ports = []
 save_config = true
 ```
 
-Choose the suffix and range before registering sandboxes. Changing them does not migrate existing assignments. Rerun setup after changing DNS configuration.
+Set `kits = ["sbx/github-cli:latest"]` or `ports = [3000, 8080]` to preselect wizard options. Choose the network and suffix before creating sandboxes. Changing them does not migrate existing registrations. Rerun `dev setup` after changing the suffix.
 
-A minimal project `sbxenv.yaml` looks like this.
+### Project settings
+
+The wizard can save a native `sbxenv.yaml` and leaves an existing project file untouched. This example starts Codex with GitHub CLI and publishes two ports.
 
 ```yaml
 schemaVersion: "1"
+name: store
 agent: codex
 workspace: .
+kits:
+  - sbx/github-cli:latest
 ports:
   - sandbox: 3000
+  - sandbox: 4000
+    host: 8080
 ```
 
-The launcher supplies user defaults when present, project YAML and a generated override in that order. It uses Docker's environment plan and approval flow. Review host commands before approving them. Use literal port numbers and names for managed bindings. Only save nonsecret variables in project YAML. If Docker requires recreation, review the plan and back up sandbox-only files before removing anything.
+For environment-file launches, `dev` supplies `~/.sbxenv.yaml` if present, the project file, then a generated override with local bindings and environment variables. Machine-specific IPs stay out of the shared file.
 
-## Inspect and repair
+Keep secrets out of project YAML. Review Docker's plan before approving host commands. Changes to kits or mounts can require recreation, so back up sandbox-only files before removing a sandbox.
+
+## Domains and diagnostics
+
+In the dashboard, press **Enter** to open a URL, **c** to copy, **/** to filter, **r** to refresh and **q** to quit. Piping `dev domains` prints a plain list. For scripts, use the JSON commands.
 
 ```sh
-dev domains
 dev domains list --json
-dev domains status feature-auth --json
-dev domains adopt existing-sandbox
-dev domains sync
+dev domains status store --json
 dev doctor --json
 ```
 
-The dashboard shows an entry per published HTTP port. Enter opens a URL, c copies it, / filters, r refreshes and q quits. Piping the output gives a plain list.
+| Symptom | What to check |
+| --- | --- |
+| The hostname does not resolve | Run `dev doctor`, `dev service status` and `resolvectl query store.test`. If only the browser fails, check whether its secure DNS setting bypasses the system resolver. |
+| The hostname resolves but the page fails | Check `sbx port ls store`. Verify the app is listening on the sandbox interface and allows the requested hostname. |
+| A port is occupied | A host process listening on all interfaces can block a loopback binding. Try `dev publish 3001:3000` and open port 3001. |
+| A sandbox was created outside `dev` | Run `dev domains adopt store`. Adoption preserves existing bindings. Check which ports need to move to the assigned IP. |
+| A registration is stale or creation was interrupted | Run `dev domains sync`. It checks Docker before releasing orphaned addresses. If the sandbox has no registration, use `dev domains adopt` with its name. |
 
-The SQLite registry defaults to `~/.local/state/dev/dev.db`. A stop retains the registration. Sync checks Docker before releasing stale addresses. If registration fails after creation, keep the sandbox and run `dev domains sync`. Use `dev domains adopt NAME` for sandboxes created outside the wrapper.
+### System changes and removal
 
-See [architecture decisions](docs/adr/), the [glossary](GLOSSARY.md) and [verification backlog](TODO.md).
+Setup installs the user service `dev-dns.service` and a system routing unit at `/etc/systemd/system/dev-dns-route.service`. The routing unit creates the dummy interface `dev-dns0` at `192.0.2.53/32`. It sends queries for the configured suffix to the local DNS service on port 1053. Other domains use the host's existing resolver. This setup assumes one developer per Linux host.
+
+Use `dev service start`, `stop`, `restart` or `status` to manage the DNS service. The SQLite registry defaults to `~/.local/state/dev/dev.db`.
+
+To uninstall, remove the DNS integration before deleting the executable.
+
+```sh
+dev teardown
+rm ~/.local/bin/dev
+```
+
+Teardown preserves sandboxes and registration data. Use `dev teardown --purge` instead to also delete the registry and generated overrides after confirmation.
+
+## Development and testing
+
+| Command | Coverage |
+| --- | --- |
+| `make build` | Run `./build.sh` and produce `bin/dev`. |
+| `make test-core` | Check project discovery, inventory parsing, launch options and port mappings without downloading Go modules. |
+| `make test` | Run the Go suite with race detection. Docker's environment plan is checked when `sbx` is available. |
+| `make live` | Verify HTTP and WebSocket traffic on the same port across two loopback IPs using Docker directly. |
+| `make live-domains` | After DNS setup, verify the wrapper, injected variables, host DNS answers and connections through both hostnames. |
+
+Both live checks create two disposable shell sandboxes and remove them afterward. They require a working Docker Sandboxes session and Python 3 in the shell sandbox.
+
+See the [glossary](GLOSSARY.md), [architecture decisions](docs/adr/) and [verification backlog](TODO.md).
