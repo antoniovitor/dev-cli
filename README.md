@@ -132,6 +132,18 @@ save_config = true
 
 Set `kits = ["sbx/github-cli:latest"]` or `ports = [3000, 8080]` to preselect wizard options. Choose the network and suffix before creating sandboxes. Changing them does not migrate existing registrations. Rerun `dev setup` after changing the suffix.
 
+### Custom agent kits
+
+To run both CLIs in one sandbox, choose **Shell** as the agent in `dev new` or `dev config`. Select **Custom Codex CLI (YOLO, no approvals or inner sandbox)** and **Custom OpenCode CLI (YOLO, auto-approve)**. Leave the original Codex CLI and OpenCode CLI mixins unchecked. Both original mixins request the OpenAI credential, which Docker allows only one kit to own.
+
+Run `codex` or `opencode` inside the sandbox. Codex passes `--dangerously-bypass-approvals-and-sandbox`. OpenCode passes `--auto`, which respects explicit denials. Only use these kits with trusted workspaces. Both tools can change writable host files mounted into the sandbox.
+
+Custom Codex requests an optional proxy-managed OpenAI API key (`sbx secret set openai` on the host). Custom OpenCode requests no credentials. It can use the OpenAI provider with the shared API key. These minimal kits omit Docker's agent-specific OAuth setup and MCP hooks.
+
+The binary embeds the sources in `config/kits/`. On first selection, it installs missing kits under `~/.config/dev/kits/` (or `$XDG_CONFIG_HOME/dev/kits/`). One-off launches and saved projects use the same directories. Existing kit directories are preserved. The wizard saves absolute paths in `sbxenv.yaml`. If you move the project to a machine with a different configuration path, reselect the custom kits in `dev config`.
+
+For these kits, `dev` defaults to `SBX_KIT_BUILDER=sandbox` unless already set. The first build downloads the CLI packages and creates Docker's shared `sbx-kit-builder` sandbox.
+
 ### Project settings
 
 Run `dev config` from the project root or a subfolder. The form starts with the agent, kits, sandbox name, ports, workspace, additional paths and non-secret variables from `sbxenv.yaml`. Press **Enter** to keep each answer. Confirm the save at the end or choose **No** to discard changes. If there’s no file yet, the form starts with your personal defaults.

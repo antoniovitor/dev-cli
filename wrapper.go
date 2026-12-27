@@ -237,6 +237,7 @@ func (a *App) launch(l launch, env *environment) error {
 		args = append(args, l.positionals...)
 		args = append(args, l.tail...)
 		cmd = native(args...)
+		customKitBuilder(cmd, l.kits)
 	}
 	if exists {
 		return cmd.Run()

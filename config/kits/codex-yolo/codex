@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/local/libexec/dev/codex --dangerously-bypass-approvals-and-sandbox "$@"

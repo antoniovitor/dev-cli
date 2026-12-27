@@ -103,6 +103,9 @@ func editProjectConfig(cfg Config) error {
 	if err != nil {
 		return err
 	}
+	if err := prepareCustomKits(after.kits); err != nil {
+		return err
+	}
 	if bytes.Equal(data, updated) {
 		return nil
 	}

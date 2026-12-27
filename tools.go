@@ -23,14 +23,19 @@ var agents = []huh.Option[string]{
 	huh.NewOption("Shell", "shell"),
 }
 
+const (
+	codexMixin    = "sbx/codex-mixin:latest"
+	openCodeMixin = "sbx/opencode-mixin:latest"
+)
+
 var mixins = []huh.Option[string]{
 	huh.NewOption("GitHub CLI", "sbx/github-cli:latest"),
 	huh.NewOption("Playwright", "sbx/playwright:latest"),
 	huh.NewOption("Git SSH signing", "sbx/git-ssh-sign:latest"),
-	huh.NewOption("Codex CLI", "sbx/codex-mixin:latest"),
+	huh.NewOption("Codex CLI", codexMixin),
 	huh.NewOption("Claude Code CLI", "sbx/claude-mixin:latest"),
 	huh.NewOption("Docker Agent CLI", "sbx/docker-agent-mixin:latest"),
-	huh.NewOption("OpenCode CLI", "sbx/opencode-mixin:latest"),
+	huh.NewOption("OpenCode CLI", openCodeMixin),
 	huh.NewOption("Pi CLI", "sbx/pi-mixin:latest"),
 }
 
@@ -62,18 +67,26 @@ func chooseTools(agent string, defaults []string) (string, []string, error) {
 		agent = strings.TrimSpace(agent)
 	}
 	kits := slices.Clone(defaults)
-	options = choices(mixins, defaults, "Other kits…")
+	paths, err := sharedKits()
+	if err != nil {
+		return "", nil, err
+	}
+	options = choices(paths.options(), defaults, "Other kits…")
+	validate := func(kits []string) error { return paths.validate(agent, kits) }
 	history := answer("Agent", agent)
 	if err := questionnaire(history, huh.NewMultiSelect[string]().Title("Additional kits (optional)").
 		Description("Space toggles a kit. Enter continues with the selected kits.").
-		Options(options...).Value(&kits)); err != nil {
+		Options(options...).Validate(validate).Value(&kits)); err != nil {
 		return "", nil, err
 	}
 	if slices.Contains(kits, "") {
 		kits = slices.DeleteFunc(kits, func(ref string) bool { return ref == "" })
 		var custom string
 		history += answer("Kits", strings.Join(kits, ", "))
-		if err := questionnaire(history, huh.NewInput().Title("Kit references, comma separated").Placeholder("./local-kit, org/kit:tag").Value(&custom)); err != nil {
+		if err := questionnaire(history, huh.NewInput().Title("Kit references, comma separated").Placeholder("./local-kit, org/kit:tag").
+			Validate(func(value string) error {
+				return validate(append(slices.Clip(kits), splitList(value)...))
+			}).Value(&custom)); err != nil {
 			return "", nil, err
 		}
 		for _, ref := range splitList(custom) {
@@ -83,4 +96,30 @@ func chooseTools(agent string, defaults []string) (string, []string, error) {
 		}
 	}
 	return agent, kits, nil
+}
+
+func (p kitPaths) validate(agent string, kits []string) error {
+	if slices.Contains(kits, p.codex) && (agent == "codex" || agent == "opencode") ||
+		slices.Contains(kits, p.openCode) && agent == "opencode" {
+		return errors.New("use Shell as the agent for these custom kits to avoid duplicating the agent or its credentials")
+	}
+	var codex, openCode bool
+	for _, kit := range kits {
+		switch strings.TrimPrefix(kit, "docker.io/") {
+		case codexMixin:
+			codex = true
+		case openCodeMixin:
+			openCode = true
+		}
+	}
+	if codex && slices.Contains(kits, p.codex) || openCode && slices.Contains(kits, p.openCode) {
+		return errors.New("select only one version of each CLI")
+	}
+	if openCode && slices.Contains(kits, p.codex) {
+		return errors.New("choose Custom OpenCode CLI with Custom Codex CLI to avoid duplicate OpenAI credentials")
+	}
+	if codex && openCode {
+		return errors.New("choose either Codex CLI or OpenCode CLI: both claim the same sandbox credential")
+	}
+	return nil
 }

@@ -132,6 +132,7 @@ func (a *App) envCommand(e *environment, r Registration, exists bool) (*exec.Cmd
 	if exists {
 		plan := native(append([]string{"env", "plan"}, args[2:]...)...)
 		plan.Dir = e.dir
+		customKitBuilder(plan, e.kits)
 		if err = plan.Run(); err != nil {
 			return nil, err
 		}
@@ -142,6 +143,7 @@ func (a *App) envCommand(e *environment, r Registration, exists bool) (*exec.Cmd
 	}
 	cmd := native(args...)
 	cmd.Dir = e.dir
+	customKitBuilder(cmd, e.kits)
 	return cmd, nil
 }
 
@@ -221,6 +223,9 @@ func (a *App) create(dir, name string, boxes []Sandbox, forceWizard bool) error 
 	}
 	d.Env, err = parseVariables(vars)
 	if err != nil {
+		return err
+	}
+	if err := prepareCustomKits(kits); err != nil {
 		return err
 	}
 	if !save {

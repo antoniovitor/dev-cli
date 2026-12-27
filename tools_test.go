@@ -50,3 +50,18 @@ func TestCreationHistory(t *testing.T) {
 		t.Fatal(view)
 	}
 }
+
+func TestConflictingCredentialKits(t *testing.T) {
+	const codex = "sbx/codex-mixin:latest"
+	const opencode = "sbx/opencode-mixin:latest"
+	for _, kits := range [][]string{{codex, opencode}, {"docker.io/" + opencode, codex}} {
+		if err := (kitPaths{}).validate("shell", kits); err == nil || !strings.Contains(err.Error(), "credential") {
+			t.Errorf("expected credential conflict for %v, got %v", kits, err)
+		}
+	}
+	for _, kits := range [][]string{{codex}, {opencode}, {codex, "org/opencode-mixin:latest"}, {opencode, "sbx/codex-mixin:v1"}} {
+		if err := (kitPaths{}).validate("shell", kits); err != nil {
+			t.Errorf("%v: %v", kits, err)
+		}
+	}
+}
