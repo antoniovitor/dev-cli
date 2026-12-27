@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -39,6 +40,7 @@ func TestCustomKits(t *testing.T) {
 		}
 		var spec struct {
 			Kind         string
+			Provides     []string
 			Capabilities []struct {
 				Type   string
 				Config struct{ Service string }
@@ -50,6 +52,15 @@ func TestCustomKits(t *testing.T) {
 		for _, c := range spec.Capabilities {
 			if c.Type == "com.docker.sandbox/credential@1" {
 				owners = append(owners, ref+":"+c.Config.Service)
+			}
+		}
+		if ref == customOpenCode {
+			if len(spec.Provides) != 1 || !strings.HasPrefix(spec.Provides[0], "opencode@") {
+				t.Fatal("missing OpenCode version")
+			}
+			version := strings.TrimPrefix(spec.Provides[0], "opencode@")
+			if !strings.Contains(read(name+".dockerfile"), "COPY --from=docker.io/sbx/opencode-mixin:"+version+" ") {
+				t.Fatal("OpenCode must use the matching Docker mixin binary")
 			}
 		}
 		cli := strings.TrimSuffix(name, "-yolo")
@@ -106,5 +117,63 @@ func TestCustomKitChoices(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Dir(p.codex)); !os.IsNotExist(err) {
 		t.Fatal("selecting a stock kit installed custom kits")
+	}
+}
+
+func TestCodexManagedLogin(t *testing.T) {
+	data, err := customKits.ReadFile("config/kits/codex-yolo/codex-yolo.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Capabilities []struct {
+			Config struct {
+				OAuth struct {
+					Sentinels struct {
+						AccessToken string `yaml:"accessToken"`
+					}
+				}
+				Install []struct{ Command string }
+			}
+		}
+	}
+	if err := yaml.Unmarshal(data, &spec); err != nil {
+		t.Fatal(err)
+	}
+	var token, script string
+	for _, capability := range spec.Capabilities {
+		if value := capability.Config.OAuth.Sentinels.AccessToken; value != "" {
+			token = value
+		}
+		for _, step := range capability.Config.Install {
+			script += step.Command
+		}
+	}
+	if token == "" || script == "" {
+		t.Fatal("missing OAuth proxy or install hook")
+	}
+	for _, mode := range []string{"oauth", "apikey", "none"} {
+		t.Run(mode, func(t *testing.T) {
+			home := t.TempDir()
+			cmd := exec.Command("sh", "-c", script)
+			cmd.Env = []string{"HOME=" + home, "SBX_CRED_OPENAI_MODE=" + mode}
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			auth, err := os.ReadFile(filepath.Join(home, ".codex/auth.json"))
+			if mode == "none" {
+				if !os.IsNotExist(err) {
+					t.Fatal("unexpected managed login")
+				}
+				return
+			}
+			if err != nil || !strings.Contains(string(auth), "proxy-managed") {
+				t.Fatal("missing managed login")
+			}
+			cfg, err := os.ReadFile(filepath.Join(home, ".codex/config.toml"))
+			if err != nil || strings.Contains(string(cfg), token) != (mode == "oauth") {
+				t.Fatal("wrong provider for credential mode")
+			}
+		})
 	}
 }

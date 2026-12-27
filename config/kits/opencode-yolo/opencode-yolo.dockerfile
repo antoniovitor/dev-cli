@@ -1,8 +1,4 @@
-FROM node:24-bookworm-slim AS build
-RUN npm install --prefix /tmp/cli --no-audit --no-fund @opencode/cli@2.6.7 \
- && install -D /tmp/cli/node_modules/@opencode/cli/bin/opencode.exe /out/usr/local/libexec/dev/opencode \
- && /out/usr/local/libexec/dev/opencode --version
-
+# Use Docker's binary without inheriting the mixin's credential requests.
 FROM scratch
-COPY --from=build /out/ /
+COPY --from=docker.io/sbx/opencode-mixin:2.6.7 /home/agent/.opencode/bin/opencode /usr/local/libexec/dev/opencode
 COPY --chmod=0755 opencode /usr/local/bin/opencode

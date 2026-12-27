@@ -134,11 +134,11 @@ Set `kits = ["sbx/github-cli:latest"]` or `ports = [3000, 8080]` to preselect wi
 
 ### Custom agent kits
 
-To run both CLIs in one sandbox, choose **Shell** as the agent in `dev new` or `dev config`. Select **Custom Codex CLI (YOLO, no approvals or inner sandbox)** and **Custom OpenCode CLI (YOLO, auto-approve)**. Leave the original Codex CLI and OpenCode CLI mixins unchecked. Both original mixins request the OpenAI credential, which Docker allows only one kit to own.
+In `dev new` or `dev config`, choose **Shell**, then select **Codex CLI** and **Custom OpenCode CLI (YOLO, auto-approve)**. Docker's `sbx/codex-mixin:latest` handles ChatGPT sign-in, MCP integration, and Codex setup. It already sets `approval_policy = "never"` and `sandbox_mode = "danger-full-access"`. The custom OpenCode kit copies the Linux executable from Docker’s `sbx/opencode-mixin:2.6.7` image and wraps it with `--auto`, which respects explicit denials. It does not inherit the upstream credential requests or startup hooks. Leave the stock OpenCode mixin unchecked because it also claims the OpenAI credential.
 
-Run `codex` or `opencode` inside the sandbox. Codex passes `--dangerously-bypass-approvals-and-sandbox`. OpenCode passes `--auto`, which respects explicit denials. Only use these kits with trusted workspaces. Both tools can change writable host files mounted into the sandbox.
+Run `codex` or `opencode` inside the sandbox. Only use these kits with trusted workspaces. Both tools can change writable host files mounted into the sandbox.
 
-Custom Codex requests an optional proxy-managed OpenAI API key (`sbx secret set openai` on the host). Custom OpenCode requests no credentials. It can use the OpenAI provider with the shared API key. These minimal kits omit Docker's agent-specific OAuth setup and MCP hooks.
+**Custom Codex CLI** is a standalone alternative that passes `--dangerously-bypass-approvals-and-sandbox`. Select only one Codex kit. Custom Codex uses Docker's stored ChatGPT login (`sbx secret set openai --oauth` on the host) or OpenAI API key (`sbx secret set openai`). Docker keeps the credential on the host. With ChatGPT, Codex uses Docker's proxy and `codex login status` reports an API key placeholder. Without a host credential, you can sign in inside Codex. Custom OpenCode requests no credentials. It can use a shared OpenAI API key. The two custom kits omit Docker's MCP hooks.
 
 The binary embeds the sources in `config/kits/`. On first selection, it installs missing kits under `~/.config/dev/kits/` (or `$XDG_CONFIG_HOME/dev/kits/`). One-off launches and saved projects use the same directories. Existing kit directories are preserved. The wizard saves absolute paths in `sbxenv.yaml`. If you move the project to a machine with a different configuration path, reselect the custom kits in `dev config`.
 

@@ -23,3 +23,39 @@ capabilities:
           - domain: api.openai.com
             header: Authorization
             format: "Bearer %s"
+      oauth:
+        resourceHosts: [chatgpt.com]
+        sentinels:
+          accessToken: oai-oat01-proxy-managed
+          refreshToken: oai-ort01-proxy-managed
+        tokenEndpoint:
+          host: auth.openai.com
+          path: /oauth/token
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - description: Connect Codex to the Docker-managed OpenAI credential
+          user: agent
+          env: [SBX_CRED_OPENAI_MODE]
+          command: |
+            set -eu
+            case "${SBX_CRED_OPENAI_MODE:-none}" in
+              oauth|apikey) ;;
+              *) exit 0 ;;
+            esac
+            umask 077
+            mkdir -p "$HOME/.codex"
+            cd "$HOME/.codex"
+            # Only Docker's proxy holds the real credential.
+            printf '%s\n' '{"OPENAI_API_KEY":"proxy-managed"}' > auth.json
+            printf '%s\n' 'forced_login_method = "api"' > config.toml
+            if [ "$SBX_CRED_OPENAI_MODE" = oauth ]; then
+              cat >> config.toml <<'TOML'
+            model_provider = "sandboxd"
+            [model_providers.sandboxd]
+            name = "Sandbox Proxy"
+            base_url = "https://chatgpt.com/backend-api/codex"
+            experimental_bearer_token = "oai-oat01-proxy-managed"
+            requires_openai_auth = false
+            TOML
+            fi
