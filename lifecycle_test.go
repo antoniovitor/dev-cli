@@ -127,3 +127,28 @@ esac
 		t.Fatal("conflicting alias accepted")
 	}
 }
+
+func TestSyncPreservesLiveReservations(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(dir, "sbx"), []byte("#!/bin/sh\necho '[]'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	db := registry(t)
+	for _, name := range []string{"stale", "live"} {
+		if _, err := db.Reserve(name, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// This PID exceeds Linux's maximum PID.
+	if _, err := db.Exec("UPDATE registrations SET owner=2147483647 WHERE name='stale'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&App{db: db}).sync(); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := db.entries()
+	if err != nil || len(entries) != 1 || entries[0].Name != "live" || entries[0].active {
+		t.Fatalf("expected only the pending live reservation, got %+v, %v", entries, err)
+	}
+}

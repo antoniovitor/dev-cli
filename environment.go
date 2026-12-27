@@ -189,19 +189,10 @@ func (a *App) create(dir, name string, boxes []Sandbox, forceWizard bool) error 
 	if name == "" {
 		name = nextName(dir, boxes)
 	}
-	history := answer("Agent", agent) + answer("Kits", strings.Join(kits, ", "))
-	if err = questionnaire(history, huh.NewInput().Title("Sandbox name").Value(&name).Validate(func(value string) error {
-		if _, ok := find(boxes, value); ok {
-			return fmt.Errorf("%s already exists", value)
-		}
-		if len(value) < 2 || len(value) > 63 || !hostname(strings.ToLower(value)) {
-			return errors.New("enter a valid sandbox name (2–63 characters)")
-		}
-		return nil
-	})); err != nil {
+	history, err := promptName(agent, kits, &name, boxes)
+	if err != nil {
 		return err
 	}
-	history += answer("Sandbox", name)
 	alias := strings.ToLower(name)
 	ports := []string{}
 	for _, p := range a.cfg.Sandbox.Ports {
@@ -211,18 +202,15 @@ func (a *App) create(dir, name string, boxes []Sandbox, forceWizard bool) error 
 	save := a.cfg.Sandbox.Save && !hasFile
 	fields := []huh.Field{
 		huh.NewInput().Key("Hostname").Title("Hostname before ." + a.db.suffix).Value(&alias).Validate(a.db.validateAlias),
-		huh.NewInput().Key("Ports").Title("Ports (3000, 8080:4000)").Value(&published).Validate(func(value string) error { _, err := parsePorts(value); return err }),
-		huh.NewInput().Key("Workspace").Title("Workspace").Value(&workspace),
-		huh.NewInput().Key("Extra paths").Title("Additional workspace paths, comma separated").Value(&extra),
-		huh.NewInput().Key("Variables").Title("Non-secret variables (KEY=value, KEY=value)").Value(&vars),
 	}
+	fields = append(fields, workspaceFields(&published, &workspace, &extra, &vars)...)
 	if !hasFile {
 		fields = append(fields, huh.NewConfirm().Title("Save sbxenv.yaml including these variables?").Value(&save))
 	}
 	if err = questionnaire(history, fields...); err != nil {
 		return err
 	}
-	d := document{Version: "1", Name: name, Agent: agent, Kits: kits, Workspace: workspace, Env: map[string]string{}}
+	d := document{Version: "1", Name: name, Agent: agent, Kits: kits, Workspace: workspace}
 	specs := splitList(published)
 	d.Ports, err = parsePorts(published)
 	if err != nil {
@@ -231,12 +219,9 @@ func (a *App) create(dir, name string, boxes []Sandbox, forceWizard bool) error 
 	for _, path := range splitList(extra) {
 		d.Extra = append(d.Extra, map[string]string{"path": path})
 	}
-	for _, s := range splitList(vars) {
-		key, value, ok := strings.Cut(s, "=")
-		if !ok || key == "" || strings.HasPrefix(key, "DEV_SANDBOX_") {
-			return fmt.Errorf("invalid or reserved variable %q", key)
-		}
-		d.Env[key] = value
+	d.Env, err = parseVariables(vars)
+	if err != nil {
+		return err
 	}
 	if !save {
 		l := d.launchOptions()
@@ -250,15 +235,7 @@ func (a *App) create(dir, name string, boxes []Sandbox, forceWizard bool) error 
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	if _, err = f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Close(); err != nil {
+	if err = saveProjectConfig(file, nil, data); err != nil {
 		return err
 	}
 	e, err := readEnvironment(dir, file)
@@ -300,4 +277,48 @@ func questionnaire(history string, fields ...huh.Field) error {
 		groups[i] = huh.NewGroup(field)
 	}
 	return huh.NewForm(groups...).WithLayout(creationLayout{huh.LayoutDefault, history, fields}).Run()
+}
+
+func promptName(agent string, kits []string, name *string, boxes []Sandbox) (string, error) {
+	history := answer("Agent", agent) + answer("Kits", strings.Join(kits, ", "))
+	if err := questionnaire(history, huh.NewInput().Title("Sandbox name").Value(name).Validate(func(value string) error {
+		if _, ok := find(boxes, value); ok {
+			return fmt.Errorf("%s already exists", value)
+		}
+		if len(value) < 2 || len(value) > 63 || !hostname(strings.ToLower(value)) {
+			return errors.New("enter a valid sandbox name (2–63 characters)")
+		}
+		return nil
+	})); err != nil {
+		return "", err
+	}
+	return history + answer("Sandbox", *name), nil
+}
+
+func workspaceFields(published, workspace, extra, vars *string) []huh.Field {
+	originalVars := *vars
+	return []huh.Field{
+		huh.NewInput().Key("Ports").Title("Ports (3000, 8080:4000)").Value(published).Validate(func(value string) error { _, err := parsePorts(value); return err }),
+		huh.NewInput().Key("Workspace").Title("Workspace").Value(workspace),
+		huh.NewInput().Key("Extra paths").Title("Additional workspace paths, comma separated").Value(extra),
+		huh.NewInput().Key("Variables").Title("Non-secret variables (KEY=value, KEY=value)").Value(vars).Validate(func(value string) error {
+			if value == originalVars {
+				return nil
+			}
+			_, err := parseVariables(value)
+			return err
+		}),
+	}
+}
+
+func parseVariables(vars string) (map[string]string, error) {
+	env := map[string]string{}
+	for _, s := range splitList(vars) {
+		key, value, ok := strings.Cut(s, "=")
+		if !ok || key == "" || strings.HasPrefix(key, "DEV_SANDBOX_") {
+			return nil, fmt.Errorf("invalid or reserved variable %q", key)
+		}
+		env[key] = value
+	}
+	return env, nil
 }

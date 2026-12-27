@@ -6,7 +6,7 @@ usage() {
 Usage: ./install.sh [--binary-only]
 
 Install bin/dev in ~/.local/bin, configure local DNS if needed,
-and run dev doctor. Run this as your regular user. Setup requests sudo.
+sync registrations, and run dev doctor. Run this as your regular user. Setup requests sudo.
 
   --binary-only  Install the executable without changing DNS or services
   -h, --help     Show this help
@@ -76,5 +76,6 @@ if $setup; then
   "$target" setup || fail "The binary is installed. Fix the setup error and rerun ./install.sh."
 fi
 if $full_install; then
+  "$target" domains sync || fail "The binary is installed. Resolve the sync error, then run dev domains sync and dev doctor."
   "$target" doctor || fail "Installation finished with failed checks. Run dev doctor after resolving them."
 fi

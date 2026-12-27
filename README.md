@@ -21,7 +21,7 @@ From this repository, run the following command as your regular user to install 
 make install
 ```
 
-`make install` runs `./build.sh` followed by `./install.sh`. The installer checks the DNS service and routing for the configured suffix with `dev doctor --dns-only`. If both pass, it skips `dev setup` and avoids a sudo prompt. It installs `~/.local/bin/dev` and runs the full `dev doctor` check in either case.
+`make install` runs `./build.sh` followed by `./install.sh`. The installer checks the DNS service and routing for the configured suffix with `dev doctor --dns-only`. If both pass, it skips `dev setup` and avoids a sudo prompt. In either case, the installer runs `dev domains sync` with the newly installed `~/.local/bin/dev` before the full `dev doctor` check. This clears abandoned reservations after Docker confirms the sandbox is absent.
 
 - If your shell cannot find `dev`, run `export PATH="$HOME/.local/bin:$PATH"`.
 - To install just the executable, run `./install.sh --binary-only` after building. Run `dev setup` and `dev doctor` when you're ready to enable local domains.
@@ -63,6 +63,7 @@ Project commands accept `--name` to select a specific sandbox. Use it in scripts
 | --- | --- |
 | `dev --name store` | Open a specific project sandbox. |
 | `dev new` | Open the creation wizard, even if a project file already exists. |
+| `dev config` | Edit the project’s saved sandbox defaults in the creation form. |
 | `dev edit` | Change the hostname, add ports or remove selected mappings. |
 | `dev list --json` | List sandboxes for the current project. |
 | `dev exec --name store -- npm test` | Run a command inside a sandbox. |
@@ -80,7 +81,7 @@ Run `dev edit` to select a project sandbox or `dev edit --name store` to go dire
 - **Remove ports** lists TCP mappings on the registered IP. Use **Space** to select the ones to remove.
 - **Change domain** takes the part before the configured suffix. Enter `shop` for `shop.test`. The IP stays the same. New sessions and `dev exec` receive the updated domain. Already running processes keep their original environment.
 
-Port edits affect the live sandbox. For sandboxes managed by YAML, check the next Docker plan. It may restore ports from the configuration. Edit `sbxenv.yaml` separately to share a change with the project.
+Port edits affect the live sandbox. For sandboxes managed by YAML, check the next Docker plan. It may restore ports from the configuration. Use `dev config` to save a change for the project.
 
 ### Use Docker Sandboxes commands directly
 
@@ -132,6 +133,10 @@ save_config = true
 Set `kits = ["sbx/github-cli:latest"]` or `ports = [3000, 8080]` to preselect wizard options. Choose the network and suffix before creating sandboxes. Changing them does not migrate existing registrations. Rerun `dev setup` after changing the suffix.
 
 ### Project settings
+
+Run `dev config` from the project root or a subfolder. The form starts with the agent, kits, sandbox name, ports, workspace, additional paths and non-secret variables from `sbxenv.yaml`. Press **Enter** to keep each answer. Confirm the save at the end or choose **No** to discard changes. If there’s no file yet, the form starts with your personal defaults.
+
+Saving leaves existing sandboxes untouched. Run `dev` to review the plan for a sandbox created from the file. Changing the saved name won’t rename an existing sandbox. Use `dev edit` for its local hostname.
 
 The wizard can save a native `sbxenv.yaml` and leaves an existing project file untouched. This example starts Codex with GitHub CLI and publishes two ports.
 

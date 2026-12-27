@@ -23,6 +23,7 @@ func main() {
 	root.RunE = dispatch
 	root.Flags().String("name", "", "Select a sandbox")
 	for _, def := range []struct{ use, summary string }{
+		{"config", "Edit this project’s sandbox defaults with the creation form"},
 		{"edit", "Edit the domain and published ports of a project sandbox"}, {"new", "Create another project sandbox"}, {"list", "List project sandboxes"}, {"stop", "Stop a project sandbox"}, {"rm", "Remove a project sandbox with confirmation"},
 		{"exec -- COMMAND", "Execute in a project sandbox"}, {"publish PORT...", "Publish ports on the registered address"}, {"unpublish PORT...", "Remove port bindings"},
 		{"sbx COMMAND", "Forward Docker Sandboxes commands"}, {"domains [list|status|adopt|sync] [NAME]", "Browse or manage registrations"},
@@ -30,6 +31,8 @@ func main() {
 	} {
 		c := &cobra.Command{Use: def.use, Short: def.summary, RunE: dispatch}
 		switch c.Name() {
+		case "config":
+			c.Args = cobra.NoArgs
 		case "sbx":
 			c.DisableFlagParsing = true
 		case "teardown":
@@ -89,6 +92,8 @@ func dispatch(c *cobra.Command, args []string) error {
 		return err
 	}
 	switch action {
+	case "config":
+		return editProjectConfig(cfg)
 	case "setup", "teardown", "service":
 		purge, _ := c.Flags().GetBool("purge")
 		return service(cfg, action, args, purge)
