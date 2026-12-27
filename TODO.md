@@ -23,7 +23,7 @@ After `dev setup`, use `make live-domains` to verify the wrapper, injected varia
 - [ ] Test nearest project discovery from subdirectories, symlinks, Git roots and folders without markers. Match canonical primary workspaces and offer adoption for unmanaged sandboxes.
 - [ ] Show name, agent and status in a filterable Bubble Tea selector. Support arrow keys, Enter, Escape and a create-new option.
 - [ ] Add project commands `dev new`, `dev list`, `dev stop`, `dev rm`, `dev exec -- COMMAND`, `dev publish` and `dev unpublish`. Allow `--name` to bypass selection. Confirm removal.
-- [ ] Default the wizard to Codex, `<agent>-<folder>`, the derived hostname, the project workspace, no ports, no extra mounts or user variables, and saving configuration. Read optional `[sandbox]` defaults for `agent`, `ports` and `save_config` from the global TOML file.
+- [ ] Default the wizard to Codex, `<folder> (then <folder>-2, <folder>-3, …)`, the derived hostname, the project workspace, no ports, no extra mounts or user variables, and saving configuration. Read optional `[sandbox]` defaults for `agent`, `ports` and `save_config` from the global TOML file.
 - [ ] Verify saved YAML works directly with Docker. Test runtime overrides, user defaults, configuration change previews and approval before recreation or host commands.
 - [ ] Publish and unpublish ports on existing sandboxes using their assigned addresses. Support new publish requests on reattach even though native `sbx run` ignores them.
 - [ ] Make setup and teardown idempotent. Preserve sandboxes and registration data on teardown. Require confirmation for `dev teardown --purge` before deleting CLI-owned state.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -28,10 +29,11 @@ type entry struct {
 	active        bool
 	owner         int
 	project, file string
+	kits          []string
 }
 
 func (db *Registry) entries() ([]entry, error) {
-	rows, err := db.Query("SELECT name,domain,ip,active,owner,project,envfile FROM registrations ORDER BY name")
+	rows, err := db.Query("SELECT name,domain,ip,active,owner,project,envfile,COALESCE(kits,'null') FROM registrations LEFT JOIN sandbox_kits USING(name) ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +41,11 @@ func (db *Registry) entries() ([]entry, error) {
 	var all []entry
 	for rows.Next() {
 		var e entry
-		if err = rows.Scan(&e.Name, &e.Domain, &e.IP, &e.active, &e.owner, &e.project, &e.file); err != nil {
+		var kits string
+		if err = rows.Scan(&e.Name, &e.Domain, &e.IP, &e.active, &e.owner, &e.project, &e.file, &kits); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal([]byte(kits), &e.kits); err != nil {
 			return nil, err
 		}
 		all = append(all, e)
@@ -111,9 +117,6 @@ func (a *App) RunSandbox(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err = l.identify(); err != nil {
-		return err
-	}
 	return a.launch(l, nil)
 }
 
@@ -159,6 +162,9 @@ func (a *App) launch(l launch, env *environment) error {
 	if err != nil {
 		return err
 	}
+	if err = l.identify(boxes...); err != nil {
+		return err
+	}
 	_, exists := find(boxes, l.name)
 	r, err := a.db.Lookup(l.name)
 	if exists {
@@ -194,6 +200,19 @@ func (a *App) launch(l launch, env *environment) error {
 			_ = a.db.Release(r)
 		}
 	}()
+	if !exists {
+		kits := l.kits
+		if env != nil {
+			kits = env.kits
+		}
+		data, err := json.Marshal(append([]string{}, kits...))
+		if err != nil {
+			return err
+		}
+		if _, err = a.db.Exec("INSERT INTO sandbox_kits(name,kits) VALUES(?,?)", r.Name, string(data)); err != nil {
+			return err
+		}
+	}
 	var cmd *exec.Cmd
 	if env != nil {
 		cmd, err = a.envCommand(env, r, exists)
@@ -326,7 +345,7 @@ func (a *App) project(action, name string, args []string) error {
 		case 1:
 			name = matches[0].Name
 		default:
-			name, err = choose(matches, action == "dev")
+			name, err = choose(matches, entries, action == "dev")
 			if err != nil {
 				return err
 			}
@@ -358,6 +377,13 @@ func (a *App) project(action, name string, args []string) error {
 		return err
 	}
 	switch action {
+	case "edit":
+		for _, e := range entries {
+			if e.Name == name {
+				return a.edit(name, e.file != "")
+			}
+		}
+		return a.edit(name, false)
 	case "exec":
 		return a.RunSandbox(append([]string{"exec", name}, args...))
 	case "publish", "unpublish":

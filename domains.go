@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -36,17 +37,12 @@ func (a *App) registrations() ([]Domain, error) {
 		d := Domain{e.Registration, "missing", []string{}}
 		if b, ok := find(boxes, e.Name); ok {
 			d.Status = b.Status
-			data, err := output("sbx", "port", "ls", e.Name, "--json")
-			if err != nil {
-				return nil, err
-			}
-			rows, err := records(data, "ports")
+			rows, err := portRows(e.Name)
 			if err != nil {
 				return nil, err
 			}
 			for _, p := range rows {
-				ip := field(p, "hostIP", "host_ip", "hostAddress", "host_address", "address")
-				port := field(p, "hostPort", "host_port", "host")
+				ip, port := hostBinding(p)
 				if ip == e.IP && port != "" && port != "0" && !slices.Contains(d.Ports, port) {
 					d.Ports = append(d.Ports, port)
 				}
@@ -99,13 +95,46 @@ func (i item) Title() string       { return i.title }
 func (i item) Description() string { return i.description }
 func (i item) FilterValue() string { return i.title + " " + i.description }
 
-func choose(boxes []Sandbox, allowNew bool) (string, error) {
+func sandboxItem(b Sandbox, e entry) item {
+	title := b.Name
+	for _, detail := range []string{b.Agent, b.Status} {
+		if detail != "" {
+			title += " · " + detail
+		}
+	}
+	location := "Unmanaged"
+	if e.active {
+		location = e.Domain + " · " + e.IP
+		if b.Kits == nil {
+			b.Kits = e.kits
+		}
+	}
+	kits := strings.Join(b.Kits, ", ")
+	if b.Kits == nil {
+		kits = "unknown"
+	} else if len(b.Kits) == 0 {
+		kits = "none"
+	}
+	return item{title, "Kits: " + kits + "\n" + location, b.Name}
+}
+
+func choose(boxes []Sandbox, entries []entry, allowNew bool) (string, error) {
 	if !interactive() {
 		return "", errors.New("multiple sandboxes, specify --name")
 	}
+	byName := map[string]entry{}
+	for _, e := range entries {
+		byName[e.Name] = e
+	}
 	var items []list.Item
 	for _, b := range boxes {
-		items = append(items, item{b.Name, b.Agent + " · " + b.Status, b.Name})
+		e := byName[b.Name]
+		if b.Kits == nil && e.kits == nil && e.file != "" {
+			if env, err := readEnvironment(filepath.Dir(e.file), e.file); err == nil {
+				e.kits = env.kits
+			}
+		}
+		items = append(items, sandboxItem(b, e))
 	}
 	if allowNew {
 		items = append(items, item{title: "+ Create new sandbox"})
@@ -151,7 +180,11 @@ func browse(items []list.Item, a *App) (string, error) {
 			return "", err
 		}
 	}
-	l := list.New(items, list.NewDefaultDelegate(), 78, 20)
+	delegate := list.NewDefaultDelegate()
+	if a == nil {
+		delegate.SetHeight(3)
+	}
+	l := list.New(items, delegate, 78, 20)
 	l.Title = "Select a sandbox"
 	l.SetShowHelp(false)
 	if a != nil {

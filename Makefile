@@ -1,6 +1,8 @@
-.PHONY: build test live live-domains fmt
+.PHONY: build install test live live-domains fmt
 build:
 	./build.sh
+install: build
+	./install.sh
 test:
 	go test -mod=readonly -race ./...
 live: build

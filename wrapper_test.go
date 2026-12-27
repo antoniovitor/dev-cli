@@ -2,6 +2,7 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -24,7 +25,14 @@ func TestDefaultNameUsesWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = req.identify(); err != nil || req.name != "codex-my-project" {
+	if err = req.identify(); err != nil || req.name != "my-project" {
 		t.Fatal(req, err)
 	}
+}
+
+func TestNextName(t *testing.T) {
+	boxes := []Sandbox{{Name:"shop"}, {Name:"shop-2"}, {Name:"shop-4"}}
+	if got := nextName("/tmp/Shop", boxes); got != "shop-3" { t.Fatal(got) }
+	long := strings.Repeat("a",63)
+	if got := nextName(long, []Sandbox{{Name:long}}); got != long[:61]+"-2" { t.Fatal(got) }
 }

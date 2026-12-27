@@ -15,14 +15,13 @@ You need Linux, Bash, Go 1.24 or newer, a C compiler with CGO enabled for SQLite
 
 DNS setup requires systemd, systemd-resolved, iproute2 and sudo. The dashboard uses `xdg-open` to open links and `wl-copy` to copy them on Wayland.
 
-From this repository, run both scripts as your regular user.
+From this repository, run the following command as your regular user to install or update.
 
 ```sh
-./build.sh
-./install.sh
+make install
 ```
 
-The build produces `bin/dev`. The installer copies it to `~/.local/bin/dev`, runs `dev setup` and checks the result with `dev doctor`. Only DNS setup requests sudo. Rerun both scripts to update.
+`make install` runs `./build.sh` followed by `./install.sh`. The installer copies `bin/dev` to `~/.local/bin/dev`, runs `dev setup` and checks the result with `dev doctor`. Only DNS setup requests sudo.
 
 - If your shell cannot find `dev`, run `export PATH="$HOME/.local/bin:$PATH"`.
 - To install just the executable, run `./install.sh --binary-only` after building. Run `dev setup` and `dev doctor` when you're ready to enable local domains.
@@ -44,6 +43,10 @@ The nearest directory containing `sbxenv.yaml` or `.git` is the project root. If
 | One | Starts or resumes the sandbox and opens its agent session. |
 | Several | Shows a searchable list. Choose a sandbox or create another. |
 
+The wizard asks one question at a time. It suggests the project folder name in lowercase, replacing spaces and unsupported characters with hyphens. If `store` is taken, it tries `store-2`, `store-3` and so on, reusing the first free number. Unnamed YAML environments and unnamed `dev sbx run` or `create` launches use the same rule. Explicit names are preserved.
+
+In the selector, press **/** to search by name, agent, status, kit, domain or IP. When Docker omits kits, the selector uses the kit choices recorded at creation. An older sandbox may show **unknown**.
+
 To try the wizard, run `dev new`, choose **Shell**, name the sandbox `store`, and enter `3000` under **Ports**. Inside the sandbox, start your app. For a quick check in a directory you want to serve, you can use Python 3.
 
 ```sh
@@ -60,6 +63,7 @@ Project commands accept `--name` to select a specific sandbox. Use it in scripts
 | --- | --- |
 | `dev --name store` | Open a specific project sandbox. |
 | `dev new` | Open the creation wizard, even if a project file already exists. |
+| `dev edit` | Change the hostname, add ports or remove selected mappings. |
 | `dev list --json` | List sandboxes for the current project. |
 | `dev exec --name store -- npm test` | Run a command inside a sandbox. |
 | `dev publish 3000 8080:4000` | Expose port 3000 directly and map host port 8080 to sandbox port 4000. |
@@ -67,6 +71,16 @@ Project commands accept `--name` to select a specific sandbox. Use it in scripts
 | `dev stop` | Stop the sandbox and keep its hostname and IP for next time. |
 | `dev rm` | Ask for confirmation, remove the sandbox and release its registration. |
 | `dev domains` | Browse registered sandboxes across all projects. |
+
+### Edit a sandbox
+
+Run `dev edit` to select a project sandbox or `dev edit --name store` to go directly to its settings. Each change takes effect when you press **Enter**. Choose **Done** to exit.
+
+- **Add ports** accepts comma-separated mappings such as `3000, 8080:4000`.
+- **Remove ports** lists TCP mappings on the registered IP. Use **Space** to select the ones to remove.
+- **Change domain** takes the part before the configured suffix. Enter `shop` for `shop.test`. The IP stays the same. New sessions and `dev exec` receive the updated domain. Already running processes keep their original environment.
+
+Port edits affect the live sandbox. For sandboxes managed by YAML, check the next Docker plan. It may restore ports from the configuration. Edit `sbxenv.yaml` separately to share a change with the project.
 
 ### Use Docker Sandboxes commands directly
 

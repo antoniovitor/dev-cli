@@ -35,10 +35,11 @@ func projectRoot() (string, error) {
 }
 
 type Sandbox struct {
-	Name      string `json:"name"`
-	Agent     string `json:"agent"`
-	Status    string `json:"status"`
-	Workspace string `json:"workspace"`
+	Name      string   `json:"name"`
+	Kits      []string `json:"kits,omitempty"`
+	Agent     string   `json:"agent"`
+	Status    string   `json:"status"`
+	Workspace string   `json:"workspace"`
 }
 
 func output(command string, args ...string) ([]byte, error) {
@@ -111,7 +112,11 @@ func ReadInventory(data []byte) ([]Sandbox, error) {
 	}
 	boxes := []Sandbox{}
 	for _, r := range rows {
-		b := Sandbox{field(r, "name"), field(r, "agent"), field(r, "status", "state"), field(r, "workspace", "workspaces", "workspace_path", "workspacePath", "workspace_dir")}
+		b := Sandbox{
+			Name: field(r, "name"), Agent: field(r, "agent"), Status: field(r, "status", "state"),
+			Workspace: field(r, "workspace", "workspaces", "workspace_path", "workspacePath", "workspace_dir"),
+			Kits:      inventoryKits(r),
+		}
 		if b.Name == "" {
 			return nil, errors.New("sbx returned a sandbox without a name")
 		}
@@ -150,4 +155,32 @@ func ProjectSandboxes(boxes []Sandbox) ([]Sandbox, error) {
 		return nil, err
 	}
 	return localBoxes(boxes, dir), nil
+}
+
+func inventoryKits(row map[string]any) []string {
+	for key, raw := range row {
+		if !strings.EqualFold(key, "kits") && !strings.EqualFold(key, "mixins") {
+			continue
+		}
+		values, ok := raw.([]any)
+		if !ok {
+			values = []any{raw}
+		}
+		var kits []string
+		if len(values) == 0 {
+			return []string{}
+		}
+		for _, value := range values {
+			switch v := value.(type) {
+			case string:
+				kits = append(kits, splitList(v)...)
+			case map[string]any:
+				if ref := field(v, "reference", "ref", "name", "image", "path"); ref != "" {
+					kits = append(kits, ref)
+				}
+			}
+		}
+		return kits
+	}
+	return nil
 }

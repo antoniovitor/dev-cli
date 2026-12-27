@@ -23,7 +23,7 @@ func main() {
 	root.RunE = dispatch
 	root.Flags().String("name", "", "Select a sandbox")
 	for _, def := range []struct{ use, summary string }{
-		{"new", "Create another project sandbox"}, {"list", "List project sandboxes"}, {"stop", "Stop a project sandbox"}, {"rm", "Remove a project sandbox with confirmation"},
+		{"edit", "Edit the domain and published ports of a project sandbox"}, {"new", "Create another project sandbox"}, {"list", "List project sandboxes"}, {"stop", "Stop a project sandbox"}, {"rm", "Remove a project sandbox with confirmation"},
 		{"exec -- COMMAND", "Execute in a project sandbox"}, {"publish PORT...", "Publish ports on the registered address"}, {"unpublish PORT...", "Remove port bindings"},
 		{"sbx COMMAND", "Forward Docker Sandboxes commands"}, {"domains [list|status|adopt|sync] [NAME]", "Browse or manage registrations"},
 		{"service ACTION", "Start, stop, restart or inspect DNS"}, {"setup", "Install local DNS integration"}, {"teardown", "Remove DNS integration"}, {"doctor", "Check networking and registrations"},

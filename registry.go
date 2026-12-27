@@ -94,7 +94,7 @@ func OpenRegistry(path, network, suffix string) (*Registry, error) {
 		return nil, err
 	}
 	uri := url.URL{Scheme: "file", Path: path}
-	db, err := sql.Open("sqlite3", uri.String()+"?_busy_timeout=5000&_txlock=immediate&_journal_mode=WAL")
+	db, err := sql.Open("sqlite3", uri.String()+"?_foreign_keys=on&_busy_timeout=5000&_txlock=immediate&_journal_mode=WAL")
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +102,8 @@ func OpenRegistry(path, network, suffix string) (*Registry, error) {
  name TEXT PRIMARY KEY, domain TEXT UNIQUE NOT NULL, ip TEXT UNIQUE NOT NULL,
  active INTEGER NOT NULL DEFAULT 0, owner INTEGER NOT NULL,
  project TEXT NOT NULL DEFAULT '', envfile TEXT NOT NULL DEFAULT ''
+ ); CREATE TABLE IF NOT EXISTS sandbox_kits(
+ name TEXT PRIMARY KEY REFERENCES registrations(name) ON DELETE CASCADE, kits TEXT NOT NULL
  )`)
 	if err != nil {
 		db.Close()

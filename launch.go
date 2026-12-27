@@ -7,12 +7,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 type launch struct {
-	verb, name, alias               string
-	ports, flags, positionals, tail []string
+	verb, name, alias                     string
+	ports, flags, positionals, tail, kits []string
 }
 
 func passthrough(args []string) bool {
@@ -72,6 +73,9 @@ func ParseLaunch(args []string) (launch, error) {
 		case "--publish", "-p":
 			l.ports = append(l.ports, value)
 		default:
+			if key == "--kit" {
+				l.kits = append(l.kits, value)
+			}
 			l.flags = append(l.flags, arg)
 			if !has && value != "" {
 				l.flags = append(l.flags, value)
@@ -83,14 +87,22 @@ func ParseLaunch(args []string) (launch, error) {
 
 var invalidName = regexp.MustCompile("[^a-z0-9-]+")
 
-func defaultName(agent, dir string) string {
-	s := strings.Trim(invalidName.ReplaceAllString(strings.ToLower(filepath.Base(agent)+"-"+filepath.Base(dir)), "-"), "-")
-	if len(s) > 63 {
-		s = strings.TrimRight(s[:63], "-")
+func nextName(dir string, boxes []Sandbox) string {
+	base := strings.Trim(invalidName.ReplaceAllString(strings.ToLower(filepath.Base(dir)), "-"), "-")
+	if base == "" {
+		base = "sandbox"
 	}
-	return s
+	name := strings.TrimRight(base[:min(len(base), 63)], "-")
+	for i := 2; ; i++ {
+		if _, taken := find(boxes, name); !taken && len(name) >= 2 {
+			return name
+		}
+		suffix := "-" + strconv.Itoa(i)
+		name = strings.TrimRight(base[:min(len(base), 63-len(suffix))], "-") + suffix
+	}
 }
-func (l *launch) identify() error {
+
+func (l *launch) identify(boxes ...Sandbox) error {
 	if l.name != "" {
 		return nil
 	}
@@ -107,6 +119,6 @@ func (l *launch) identify() error {
 			return err
 		}
 	}
-	l.name = defaultName(l.positionals[0], dir)
+	l.name = nextName(dir, boxes)
 	return nil
 }

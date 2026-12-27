@@ -30,6 +30,7 @@ var mixins = []huh.Option[string]{
 	huh.NewOption("Codex CLI", "sbx/codex-mixin:latest"),
 	huh.NewOption("Claude Code CLI", "sbx/claude-mixin:latest"),
 	huh.NewOption("Docker Agent CLI", "sbx/docker-agent-mixin:latest"),
+	huh.NewOption("OpenCode CLI", "sbx/opencode-mixin:latest"),
 	huh.NewOption("Pi CLI", "sbx/pi-mixin:latest"),
 }
 
@@ -62,15 +63,17 @@ func chooseTools(agent string, defaults []string) (string, []string, error) {
 	}
 	kits := slices.Clone(defaults)
 	options = choices(mixins, defaults, "Other kits…")
-	if err := huh.NewMultiSelect[string]().Title("Additional kits (optional)").
+	history := answer("Agent", agent)
+	if err := questionnaire(history, huh.NewMultiSelect[string]().Title("Additional kits (optional)").
 		Description("Space toggles a kit. Enter continues with the selected kits.").
-		Options(options...).Value(&kits).Run(); err != nil {
+		Options(options...).Value(&kits)); err != nil {
 		return "", nil, err
 	}
 	if slices.Contains(kits, "") {
 		kits = slices.DeleteFunc(kits, func(ref string) bool { return ref == "" })
 		var custom string
-		if err := huh.NewInput().Title("Kit references, comma separated").Placeholder("./local-kit, org/kit:tag").Value(&custom).Run(); err != nil {
+		history += answer("Kits", strings.Join(kits, ", "))
+		if err := questionnaire(history, huh.NewInput().Title("Kit references, comma separated").Placeholder("./local-kit, org/kit:tag").Value(&custom)); err != nil {
 			return "", nil, err
 		}
 		for _, ref := range splitList(custom) {

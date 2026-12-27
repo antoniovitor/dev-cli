@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/huh"
+	"github.com/charmbracelet/lipgloss"
 	"gopkg.in/yaml.v3"
 )
 
@@ -25,7 +26,7 @@ type document struct {
 }
 
 func (d document) launchOptions() launch {
-	l := launch{verb: "run", name: d.Name, positionals: []string{d.Agent, d.Workspace}}
+	l := launch{kits: d.Kits, verb: "run", name: d.Name, positionals: []string{d.Agent, d.Workspace}}
 	for _, kit := range d.Kits {
 		l.flags = append(l.flags, "--kit", kit)
 	}
@@ -39,12 +40,12 @@ func (d document) launchOptions() launch {
 }
 
 type environment struct {
-	dir, file, name, agent string
-	paths                  []string
-	ports                  []Port
+	dir, file, name string
+	paths, kits     []string
+	ports           []Port
 }
 
-func readEnvironment(dir, file string) (*environment, error) {
+func readEnvironment(dir, file string, boxes ...Sandbox) (*environment, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -59,9 +60,9 @@ func readEnvironment(dir, file string) (*environment, error) {
 			return nil, err
 		}
 		var d struct {
-			Agent string `yaml:"agent"`
-			Name  string `yaml:"name"`
-			Ports []Port `yaml:"ports"`
+			Kits  []string `yaml:"kits"`
+			Name  string   `yaml:"name"`
+			Ports []Port   `yaml:"ports"`
 		}
 		if err = yaml.Unmarshal(data, &d); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
@@ -69,14 +70,12 @@ func readEnvironment(dir, file string) (*environment, error) {
 		if d.Name != "" {
 			e.name = d.Name
 		}
-		if d.Agent != "" {
-			e.agent = d.Agent
-		}
+		e.kits = append(e.kits, d.Kits...)
 		e.paths = append(e.paths, path)
 		e.ports = append(e.ports, d.Ports...)
 	}
 	if e.name == "" {
-		e.name = defaultName(e.agent, dir)
+		e.name = nextName(dir, boxes)
 	}
 	return e, nil
 }
@@ -171,7 +170,7 @@ func (a *App) create(dir, name string, boxes []Sandbox, forceWizard bool) error 
 		return err
 	}
 	if hasFile && !forceWizard {
-		e, err := readEnvironment(dir, file)
+		e, err := readEnvironment(dir, file, boxes...)
 		if err != nil {
 			return err
 		}
@@ -188,21 +187,21 @@ func (a *App) create(dir, name string, boxes []Sandbox, forceWizard bool) error 
 		return err
 	}
 	if name == "" {
-		base := defaultName(agent, dir)
-		name = base
-		for i := 2; ; i++ {
-			if _, ok := find(boxes, name); !ok {
-				break
-			}
-			name = fmt.Sprintf("%.56s-%d", base, i)
-		}
+		name = nextName(dir, boxes)
 	}
-	if err = huh.NewInput().Title("Sandbox name").Value(&name).Run(); err != nil {
+	history := answer("Agent", agent) + answer("Kits", strings.Join(kits, ", "))
+	if err = questionnaire(history, huh.NewInput().Title("Sandbox name").Value(&name).Validate(func(value string) error {
+		if _, ok := find(boxes, value); ok {
+			return fmt.Errorf("%s already exists", value)
+		}
+		if len(value) < 2 || len(value) > 63 || !hostname(strings.ToLower(value)) {
+			return errors.New("enter a valid sandbox name (2–63 characters)")
+		}
+		return nil
+	})); err != nil {
 		return err
 	}
-	if _, ok := find(boxes, name); ok {
-		return fmt.Errorf("%s already exists", name)
-	}
+	history += answer("Sandbox", name)
 	alias := strings.ToLower(name)
 	ports := []string{}
 	for _, p := range a.cfg.Sandbox.Ports {
@@ -211,26 +210,23 @@ func (a *App) create(dir, name string, boxes []Sandbox, forceWizard bool) error 
 	published, workspace, extra, vars := strings.Join(ports, ","), dir, "", ""
 	save := a.cfg.Sandbox.Save && !hasFile
 	fields := []huh.Field{
-		huh.NewInput().Title("Hostname before ." + a.db.suffix).Value(&alias),
-		huh.NewInput().Title("Ports (3000, 8080:4000)").Value(&published),
-		huh.NewInput().Title("Workspace").Value(&workspace),
-		huh.NewInput().Title("Additional workspace paths, comma separated").Value(&extra),
-		huh.NewInput().Title("Non-secret variables (KEY=value, KEY=value)").Value(&vars),
+		huh.NewInput().Key("Hostname").Title("Hostname before ." + a.db.suffix).Value(&alias).Validate(a.db.validateAlias),
+		huh.NewInput().Key("Ports").Title("Ports (3000, 8080:4000)").Value(&published).Validate(func(value string) error { _, err := parsePorts(value); return err }),
+		huh.NewInput().Key("Workspace").Title("Workspace").Value(&workspace),
+		huh.NewInput().Key("Extra paths").Title("Additional workspace paths, comma separated").Value(&extra),
+		huh.NewInput().Key("Variables").Title("Non-secret variables (KEY=value, KEY=value)").Value(&vars),
 	}
 	if !hasFile {
 		fields = append(fields, huh.NewConfirm().Title("Save sbxenv.yaml including these variables?").Value(&save))
 	}
-	if err = huh.NewForm(huh.NewGroup(fields...)).Run(); err != nil {
+	if err = questionnaire(history, fields...); err != nil {
 		return err
 	}
 	d := document{Version: "1", Name: name, Agent: agent, Kits: kits, Workspace: workspace, Env: map[string]string{}}
 	specs := splitList(published)
-	for _, s := range specs {
-		p, err := ParsePort(s, "")
-		if err != nil {
-			return err
-		}
-		d.Ports = append(d.Ports, p)
+	d.Ports, err = parsePorts(published)
+	if err != nil {
+		return err
 	}
 	for _, path := range splitList(extra) {
 		d.Extra = append(d.Extra, map[string]string{"path": path})
@@ -270,4 +266,38 @@ func (a *App) create(dir, name string, boxes []Sandbox, forceWizard bool) error 
 		return err
 	}
 	return a.launch(launch{verb: "run", name: name, alias: alias}, e)
+}
+
+func answer(label, value string) string {
+	if strings.TrimSpace(value) == "" {
+		value = "none"
+	}
+	return lipgloss.NewStyle().Bold(true).Render(label+":") + " " + value + "\n"
+}
+
+type creationLayout struct {
+	huh.Layout
+	history string
+	fields  []huh.Field
+}
+
+func (l creationLayout) View(form *huh.Form) string {
+	history := l.history
+	for _, field := range l.fields {
+		key := field.GetKey()
+		if key == "" || form.Get(key) == nil {
+			break
+		}
+		// Read the live value so edits made after going back appear immediately.
+		history += answer(key, fmt.Sprint(field.GetValue()))
+	}
+	return history + "\n" + l.Layout.View(form)
+}
+
+func questionnaire(history string, fields ...huh.Field) error {
+	groups := make([]*huh.Group, len(fields))
+	for i, field := range fields {
+		groups[i] = huh.NewGroup(field)
+	}
+	return huh.NewForm(groups...).WithLayout(creationLayout{huh.LayoutDefault, history, fields}).Run()
 }
