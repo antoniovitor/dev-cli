@@ -36,6 +36,9 @@ func main() {
 			c.Flags().Bool("purge", false, "Delete local registry after confirmation")
 		case "list", "domains", "doctor":
 			c.Flags().Bool("json", false, "Print JSON")
+			if c.Name() == "doctor" {
+				c.Flags().Bool("dns-only", false, "Check only the DNS service and routing")
+			}
 		case "service", "setup":
 		default:
 			c.Flags().String("name", "", "Select a sandbox")
@@ -90,7 +93,8 @@ func dispatch(c *cobra.Command, args []string) error {
 		purge, _ := c.Flags().GetBool("purge")
 		return service(cfg, action, args, purge)
 	case "doctor":
-		return doctor(cfg, machine)
+		dnsOnly, _ := c.Flags().GetBool("dns-only")
+		return doctor(cfg, machine, dnsOnly)
 	}
 	db, err := OpenRegistry(cfg.path, cfg.Domains.Network, cfg.Domains.Suffix)
 	if err != nil {

@@ -5,7 +5,7 @@ usage() {
   cat <<'HELP'
 Usage: ./install.sh [--binary-only]
 
-Install bin/dev in ~/.local/bin, configure local DNS with dev setup,
+Install bin/dev in ~/.local/bin, configure local DNS if needed,
 and run dev doctor. Run this as your regular user. Setup requests sudo.
 
   --binary-only  Install the executable without changing DNS or services
@@ -18,10 +18,11 @@ fail() {
   exit 1
 }
 
-setup=true
+full_install=true
+setup=false
 for option in "$@"; do
   case "$option" in
-    --binary-only) setup=false ;;
+    --binary-only) full_install=false ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; fail "Unknown option $option" ;;
   esac
@@ -34,8 +35,14 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 [[ -f bin/dev && -x bin/dev ]] || fail "Missing executable bin/dev. Run ./build.sh first."
 
 required=(install)
-if $setup; then
-  required+=(sbx sudo systemctl resolvectl ip)
+if $full_install; then
+  required+=(sbx resolvectl)
+  if bin/dev doctor --dns-only >/dev/null 2>&1; then
+    echo "Local DNS is already configured. Skipping setup."
+  else
+    setup=true
+    required+=(sudo systemctl ip)
+  fi
 fi
 for tool in "${required[@]}"; do
   command -v "$tool" >/dev/null || fail "Missing required command: $tool"
@@ -67,5 +74,7 @@ fi
 if $setup; then
   echo "Configuring local DNS and systemd services..."
   "$target" setup || fail "The binary is installed. Fix the setup error and rerun ./install.sh."
+fi
+if $full_install; then
   "$target" doctor || fail "Installation finished with failed checks. Run dev doctor after resolving them."
 fi

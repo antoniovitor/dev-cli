@@ -21,7 +21,7 @@ From this repository, run the following command as your regular user to install 
 make install
 ```
 
-`make install` runs `./build.sh` followed by `./install.sh`. The installer copies `bin/dev` to `~/.local/bin/dev`, runs `dev setup` and checks the result with `dev doctor`. Only DNS setup requests sudo.
+`make install` runs `./build.sh` followed by `./install.sh`. The installer checks the DNS service and routing for the configured suffix with `dev doctor --dns-only`. If both pass, it skips `dev setup` and avoids a sudo prompt. It installs `~/.local/bin/dev` and runs the full `dev doctor` check in either case.
 
 - If your shell cannot find `dev`, run `export PATH="$HOME/.local/bin:$PATH"`.
 - To install just the executable, run `./install.sh --binary-only` after building. Run `dev setup` and `dev doctor` when you're ready to enable local domains.

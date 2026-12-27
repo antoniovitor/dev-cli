@@ -265,15 +265,18 @@ func (m *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func doctor(cfg Config, machine bool) error {
+func doctor(cfg Config, machine, dnsOnly bool) error {
 	checks := map[string]bool{}
+	checks["DNS service"] = dnsReady(cfg)
+	routes, e := output("resolvectl", "domain", "dev-dns0")
+	checks["DNS routing"] = e == nil && slices.Contains(strings.Fields(string(routes)), "~"+cfg.Domains.Suffix)
+	if dnsOnly {
+		return reportChecks(checks, machine, "DNS service", "DNS routing")
+	}
 	_, err := exec.LookPath("sbx")
 	checks["sbx"] = err == nil
 	boxes, err := inventory()
 	checks["sandbox daemon"] = err == nil
-	checks["DNS service"] = dnsReady(cfg)
-	routes, e := output("resolvectl", "domain", "dev-dns0")
-	checks["DNS routing"] = e == nil && slices.Contains(strings.Fields(string(routes)), "~"+cfg.Domains.Suffix)
 	db, e := OpenRegistry(cfg.path, cfg.Domains.Network, cfg.Domains.Suffix)
 	checks["database"] = e == nil
 	checks["registrations"] = false
@@ -293,8 +296,12 @@ func doctor(cfg Config, machine bool) error {
 			ln.Close()
 		}
 	}
+	return reportChecks(checks, machine, "sbx", "sandbox daemon", "DNS service", "DNS routing", "loopback", "database", "registrations")
+}
+
+func reportChecks(checks map[string]bool, machine bool, names ...string) error {
 	failed := false
-	for _, k := range []string{"sbx", "sandbox daemon", "DNS service", "DNS routing", "loopback", "database", "registrations"} {
+	for _, k := range names {
 		verdict := "ok"
 		if !checks[k] {
 			verdict = "failed"
